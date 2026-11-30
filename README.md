@@ -63,7 +63,12 @@ npm test
 - `DELETE /api/inquiries/:id` — Delete an inquiry
 - `POST /api/projects`, `PATCH /api/projects/:id`, `DELETE /api/projects/:id` — Manage showcase projects
 
-## Connecting the Frontend (`shreycraft.online`)
+## Connecting the Frontend (`shreycraft.online`) & Vercel Deployment
 
 1. **Local Development**: Point Vite's `/api` proxy in the frontend's `vite.config.js` to `http://127.0.0.1:3001` and ensure `CORS_ORIGIN` includes `http://localhost:5173`.
-2. **Production (`https://shreycraft.online`)**: Deploy this backend (Node 22.5+ or Docker) behind HTTPS, set a strong 64-char `AUTH_SECRET`, set `NODE_ENV=production`, and include `https://shreycraft.online,https://www.shreycraft.online` in `CORS_ORIGIN`. Route `/api/*` from Vercel rewrites or set the frontend API base URL to your deployed backend origin.
+2. **Deploying Backend to Vercel**:
+   - The repo includes [`api/index.js`](api/index.js) and [`vercel.json`](vercel.json) (`rewrites` to `/api/index.js`), plus a default serverless Express export in [`src/app.js`](src/app.js).
+   - Ensure `src/config/env.js`, `api/index.js`, and `vercel.json` are committed and pushed to GitHub.
+   - In **Vercel → Project Settings → Environment Variables**, configure `NODE_ENV=production`, `MONGODB_URI`, `MONGODB_DB`, `AUTH_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGIN`, `COOKIE_SAMESITE=auto`, `TRUST_PROXY=1`, `SITE_URL`, and `OWNER_EMAIL`.
+   - In **MongoDB Atlas → Network Access**, allow `0.0.0.0/0` so Vercel serverless functions can connect.
+3. **Standalone Node / Docker Hosting**: You can also deploy [`src/server.js`](src/server.js) or [`Dockerfile`](Dockerfile) to Render, Railway, Fly.io, or a VPS.

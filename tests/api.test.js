@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createApp } from '../src/app.js';
+import apiHandler from '../api/index.js';
+import { createApp, createServerlessApp } from '../src/app.js';
 import { loadEnv } from '../src/config/env.js';
 import { initDatabase } from '../src/db/index.js';
 import { ensureSeededAdmin, seedProjects, seedSampleInquiries } from '../src/services/seeder.js';
@@ -219,6 +221,7 @@ test('full auth, inquiry lifecycle, stats, CSV export, password rotation, and pe
     skipDotenv: true,
     NODE_ENV: 'test',
     SQLITE_PATH: sqlitePath,
+    MONGODB_URI: '',
     AUTH_SECRET: 'test-auth-secret-0123456789abcdef0123456789abcdef',
     ADMIN_PASSWORD: 'TestPassword@2026',
   });
@@ -420,4 +423,53 @@ test('optional FRONTEND_DIST_DIR serves SPA routes and protects /admin from inde
   const healthRes = await fetch(`${ctx.baseUrl}/api/health`);
   assert.equal(healthRes.status, 200);
   assert.equal((await healthRes.json()).ok, true);
+});
+
+test('Vercel serverless handler lazily initializes DB, seeds admin/projects, and handles requests', async (t) => {
+  assert.equal(typeof apiHandler, 'function');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shreycraft-serverless-test-'));
+  const sqlitePath = path.join(tmpDir, 'serverless.db');
+  const serverlessApp = createServerlessApp(() =>
+    loadEnv({
+      skipDotenv: true,
+      NODE_ENV: 'production',
+      SQLITE_PATH: sqlitePath,
+      MONGODB_URI: '',
+      AUTH_SECRET: 'serverless-test-secret-0123456789abcdef',
+      ADMIN_NAME: 'Shrey Ponkiya',
+      ADMIN_EMAIL: 'shreyponkiya@gmail.com',
+      ADMIN_PASSWORD: 'ServerlessPassword@2026',
+    })
+  );
+
+  const server = http.createServer(serverlessApp);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await serverlessApp.closeRuntime();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const [healthRes, portfolioRes] = await Promise.all([
+    fetch(`${baseUrl}/api/health`),
+    fetch(`${baseUrl}/api/portfolio`),
+  ]);
+  assert.equal(healthRes.status, 200);
+  assert.equal((await healthRes.json()).ok, true);
+  assert.equal(portfolioRes.status, 200);
+  assert.equal((await portfolioRes.json()).projects.length, 4);
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'shreyponkiya@gmail.com',
+      password: 'ServerlessPassword@2026',
+    }),
+  });
+  assert.equal(loginRes.status, 200);
+  assert.equal((await loginRes.json()).authenticated, true);
 });

@@ -1,25 +1,8 @@
-import { createApp } from './app.js';
+import { initializeBackend } from './app.js';
 import { env } from './config/env.js';
-import { initDatabase } from './db/index.js';
-import { createMailer } from './services/mailer.js';
-import { ensureSeededAdmin, seedProjects } from './services/seeder.js';
 
 async function startServer() {
-  if (env.IS_PROD && !env.AUTH_SECRET_CONFIGURED) {
-    console.warn(
-      'WARNING: AUTH_SECRET is not set in production. Sessions will invalidate across restarts.'
-    );
-  }
-
-  const db = await initDatabase(env);
-  await ensureSeededAdmin(db, env);
-  const projectSeed = await seedProjects(db);
-  if (!projectSeed.skipped) {
-    console.log(`Seeded ${projectSeed.projects.length} portfolio projects [db: ${db.engine}]`);
-  }
-
-  const mailer = createMailer(env);
-  const app = createApp({ db, config: env, mailer });
+  const { app, db, mailer } = await initializeBackend(env);
 
   const server = app.listen(env.PORT, env.HOST, () => {
     const hostDisplay = env.HOST === '0.0.0.0' ? 'localhost' : env.HOST;

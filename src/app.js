@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { env as defaultEnv } from './config/env.js';
+import { env as defaultEnv, loadEnv } from './config/env.js';
+import { initDatabase } from './db/index.js';
 import { createRequireAdmin } from './middleware/auth.js';
 import { createCorsMiddleware } from './middleware/cors.js';
 import { createErrorHandler } from './middleware/errorHandler.js';
@@ -10,6 +11,8 @@ import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 import { createInquiriesRouter } from './routes/inquiries.js';
 import { createPortfolioRouter } from './routes/portfolio.js';
+import { createMailer } from './services/mailer.js';
+import { ensureSeededAdmin, seedProjects } from './services/seeder.js';
 
 /**
  * Builds the configured Express application for the SHREYCRAFT portfolio backend.
@@ -88,3 +91,77 @@ export function createApp({ db, config = defaultEnv, mailer = null } = {}) {
 
   return app;
 }
+
+/**
+ * Initializes the database, runs idempotent seeding, and constructs the Express runtime.
+ */
+export async function initializeBackend(config = defaultEnv) {
+  if (config.IS_PROD && !config.AUTH_SECRET_CONFIGURED) {
+    console.warn(
+      'WARNING: AUTH_SECRET is not set in production. Sessions will invalidate across restarts.'
+    );
+  }
+  if (process.env.VERCEL && !config.MONGODB_URI) {
+    console.warn(
+      'WARNING: MONGODB_URI is not set on Vercel. Using ephemeral /tmp SQLite storage.'
+    );
+  }
+
+  const db = await initDatabase(config);
+  await ensureSeededAdmin(db, config);
+  const projectSeed = await seedProjects(db);
+  if (!projectSeed.skipped) {
+    console.log(`Seeded ${projectSeed.projects.length} portfolio projects [db: ${db.engine}]`);
+  }
+
+  const mailer = createMailer(config);
+  const app = createApp({ db, config, mailer });
+
+  return { app, db, mailer, config };
+}
+
+/**
+ * Creates a lazily initialized Express instance suitable for Vercel serverless invocations.
+ */
+export function createServerlessApp(getConfig = () => loadEnv()) {
+  const lazyApp = express();
+  lazyApp.disable('x-powered-by');
+
+  let runtimePromise = null;
+
+  async function getRuntime() {
+    if (!runtimePromise) {
+      runtimePromise = initializeBackend(getConfig()).catch((err) => {
+        runtimePromise = null;
+        throw err;
+      });
+    }
+    return runtimePromise;
+  }
+
+  lazyApp.use(async (req, res, next) => {
+    try {
+      const { app } = await getRuntime();
+      return app(req, res, next);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  lazyApp.use((err, _req, res, _next) => {
+    console.error('Serverless runtime error:', err);
+    res.status(500).json({ error: 'Internal server error.' });
+  });
+
+  lazyApp.closeRuntime = async () => {
+    if (!runtimePromise) return;
+    const { mailer, db } = await runtimePromise;
+    runtimePromise = null;
+    await mailer.close();
+    await db.close();
+  };
+
+  return lazyApp;
+}
+
+export default createServerlessApp();

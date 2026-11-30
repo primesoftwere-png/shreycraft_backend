@@ -11,7 +11,10 @@ function escapeRegex(value) {
  * Creates a persistent MongoDB database adapter using the official MongoDB driver.
  */
 export async function createMongoAdapter(config) {
-  const client = new MongoClient(config.MONGODB_URI);
+  const client = new MongoClient(config.MONGODB_URI, {
+    serverSelectionTimeoutMS: 8000,
+    connectTimeoutMS: 8000,
+  });
   await client.connect();
 
   const database = client.db(config.MONGODB_DB);
