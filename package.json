@@ -1,0 +1,24 @@
+{
+  "name": "shreycraft-portfolio-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Node.js & Express backend API for the SHREYCRAFT portfolio website (shreycraft.online).",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "dev": "node --no-warnings --watch src/server.js",
+    "seed": "node --no-warnings src/scripts/seed.js",
+    "seed:all": "node --no-warnings src/scripts/seed.js --with-inquiries",
+    "test": "node --no-warnings --test tests/**/*.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0",
+    "mongodb": "^6.16.0",
+    "nodemailer": "^7.0.3"
+  }
+}
